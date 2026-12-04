@@ -1,0 +1,57 @@
+<!DOCTYPE html><html lang="en"><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>
+body{font-family:system-ui,sans-serif;max-width:800px;margin:auto;padding:16px}
+input,select,button{font:inherit;padding:8px;margin:4px 4px 4px 0}
+table{width:100%;border-collapse:collapse;margin-bottom:24px}
+th,td{border-bottom:1px solid #ddd;padding:8px;text-align:left}
+</style>
+<title>Attendance Tracker</title>
+<h1>Attendance Tracker</h1>
+<form id="login"><select id="role"><option value="student">Student</option><option value="admin">Admin</option></select><input id="uid" placeholder="Student ID or admin" required><input id="pw" type="password" placeholder="Password" required><button>Log in</button></form>
+<div id="app"></div>
+<div id="panel" hidden>
+  <input type="date" id="date"><button onclick="location.reload()">Log out</button>
+  <form id="sec"><input id="secName" placeholder="New section" required><button>Add section</button></form>
+  <form id="stu"><select id="stuSec" required></select><input id="stuId" placeholder="Student ID" required><input id="stuName" placeholder="Full name" required><input id="stuPw" type="password" placeholder="Password (8+)" minlength="8" required><button>Add student</button></form>
+  <div id="tables"></div>
+</div>
+<script>
+let token = null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+async function api(path, body) {
+  const res = await fetch("/api/" + path, {
+    method: body ? "POST" : "GET",
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: body && JSON.stringify(body)
+  });
+  const data = await res.json();
+  if (!res.ok) { alert(data.error); throw new Error(data.error); }
+  return data;
+}
+$("date").value = new Date().toLocaleDateString("en-CA");
+async function load() {
+  const { sections, students } = await api("admin/data?date=" + $("date").value);
+  $("stuSec").innerHTML = sections.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join("");
+  $("tables").innerHTML = sections.map(s => `<h2>${esc(s.name)}</h2><table><tr><th>ID</th><th>Name</th><th>Status</th></tr>${students.filter(t => t.section_id === s.id).map(t => `<tr><td>${esc(t.id)}</td><td>${esc(t.name)}</td><td><select data-id="${esc(t.id)}">${["", "Present", "Late", "Absent", "Excused"].map(v => `<option value="${v}" ${(t.status || "") === v ? "selected" : ""}>${v || "Not marked"}</option>`).join("")}</select></td></tr>`).join("")}</table>`).join("");
+  document.querySelectorAll("[data-id]").forEach(el => el.onchange = () =>
+    api("admin/attendance", { student_id: el.dataset.id, date: $("date").value, status: el.value }));
+}
+$("date").onchange = load;
+$("sec").onsubmit = async e => { e.preventDefault(); await api("admin/section", { name: $("secName").value }); e.target.reset(); load(); };
+$("stu").onsubmit = async e => {
+  e.preventDefault();
+  await api("admin/student", { section_id: Number($("stuSec").value), id: $("stuId").value, name: $("stuName").value, password: $("stuPw").value });
+  $("stuId").value = $("stuName").value = $("stuPw").value = ""; load();
+};
+async function showStudent() {
+  const { student, records } = await api("me");
+  $("app").innerHTML = `<h2>${esc(student.name)} (${esc(student.section)})</h2><table><tr><th>Date</th><th>Status</th></tr>${records.map(r => `<tr><td>${esc(r.date)}</td><td>${esc(r.status)}</td></tr>`).join("")}</table><button onclick="location.reload()">Log out</button>`;
+}
+$("login").onsubmit = async e => {
+  e.preventDefault();
+  const role = $("role").value;
+  token = (await api("login", { role, id: $("uid").value, password: $("pw").value })).token;
+  $("login").hidden = true;
+  if (role === "admin") { $("panel").hidden = false; load(); } else showStudent();
+};
+</script>
